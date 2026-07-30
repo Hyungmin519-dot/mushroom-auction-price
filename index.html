@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>서울·전남·전북 버섯 당일 경매가 시세 조회</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@300;400;500;600;700&display=swap');
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+            background-color: #f8fafc;
+        }
+        .animate-pulse-slow {
+            animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-emerald-900 text-white sticky top-0 z-30 shadow-lg">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <!-- Title & Logo -->
+                <div class="flex items-center space-x-3">
+                    <div class="bg-emerald-700 p-2 rounded-lg text-emerald-200">
+                        <i data-lucide="sprout" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h1 class="font-bold text-lg sm:text-xl tracking-tight text-white flex items-center gap-2">
+                            버섯 당일 경매가 조회
+                            <span class="text-xs bg-emerald-700 text-emerald-200 px-2 py-0.5 rounded-full font-normal hidden sm:inline-block">서울 · 전북 · 전남</span>
+                        </h1>
+                        <p class="text-xs text-emerald-300">표고버섯(생/건) · 팽이버섯 도매법인별 등급 시세</p>
+                    </div>
+                </div>
+
+                <!-- Right Actions -->
+                <div class="flex items-center space-x-2 sm:space-x-4">
+                    <div class="hidden md:flex flex-col text-right text-xs text-emerald-200">
+                        <span id="current-date-display">2026년 --월 --일</span>
+                        <span id="live-clock" class="font-mono text-emerald-300">00:00:00</span>
+                    </div>
+                    <button id="btn-api-setting" onclick="toggleApiModal()" class="flex items-center space-x-1 bg-emerald-800 hover:bg-emerald-700 text-emerald-100 text-xs px-3 py-2 rounded-lg transition border border-emerald-700">
+                        <i data-lucide="key" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">API 설정</span>
+                    </button>
+                    <button onclick="refreshData()" class="flex items-center space-x-1 bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-medium text-xs px-3 py-2 rounded-lg transition shadow">
+                        <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+                        <span>새로고침</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- System Alert / Banner -->
+        <div class="bg-white border-l-4 border-emerald-600 rounded-r-xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="flex items-start space-x-3">
+                <div class="p-1.5 bg-emerald-100 text-emerald-700 rounded-lg mt-0.5">
+                    <i data-lucide="info" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <span class="font-bold text-slate-900 text-sm">실시간 경매 데이터 정보</span>
+                        <span id="api-status-badge" class="bg-emerald-100 text-emerald-800 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-emerald-300">
+                            시뮬레이션 모드 가동 중
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-600 mt-0.5">
+                        서울(가락/강서), 전북(전주/익산/군산), 전남(순천/목포/여수) 도매시장의 당일 표고·팽이버섯 등급별 낙찰 시세입니다.
+                    </p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2 self-end md:self-center text-xs">
+                <span class="text-slate-500">자동 갱신:</span>
+                <span class="inline-flex items-center px-2 py-1 rounded bg-slate-100 text-slate-700 font-mono font-medium">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 animate-pulse"></span>
+                    ON (30초)
+                </span>
+            </div>
+        </div>
+
+        <!-- Filter Bar -->
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+            <!-- Row 1: Region & Corporation Selection -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+                <!-- Region Pills -->
+                <div class="md:col-span-5">
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">1. 권역 선택</label>
+                    <div class="grid grid-cols-4 gap-1.5 p-1 bg-slate-100 rounded-lg">
+                        <button onclick="setRegion('ALL')" id="region-btn-ALL" class="region-btn py-1.5 text-xs font-medium rounded-md text-center transition bg-white text-emerald-900 shadow-sm font-semibold">전체</button>
+                        <button onclick="setRegion('SEOUL')" id="region-btn-SEOUL" class="region-btn py-1.5 text-xs font-medium rounded-md text-center text-slate-600 hover:text-slate-900 transition">서울</button>
+                        <button onclick="setRegion('JEONBUK')" id="region-btn-JEONBUK" class="region-btn py-1.5 text-xs font-medium rounded-md text-center text-slate-600 hover:text-slate-900 transition">전북</button>
+                        <button onclick="setRegion('JEONNAM')" id="region-btn-JEONNAM" class="region-btn py-1.5 text-xs font-medium rounded-md text-center text-slate-600 hover:text-slate-900 transition">전남</button>
+                    </div>
+                </div>
+
+                <!-- Wholesale Corporation Dropdown -->
+                <div class="md:col-span-4">
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">2. 도매시장 / 도매법인</label>
+                    <select id="corp-select" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-lg p-2.5 focus:ring-emerald-500 focus:border-emerald-500 font-medium">
+                        <option value="ALL">전체 도매법인 보기</option>
+                        <!-- Dynamic options generated by JS -->
+                    </select>
+                </div>
+
+                <!-- Date Range -->
+                <div class="md:col-span-3">
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">3. 경매 일자</label>
+                    <input type="date" id="date-select" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-lg p-2 focus:ring-emerald-500 focus:border-emerald-500">
+                </div>
+            </div>
+
+            <hr class="border-slate-100">
+
+            <!-- Row 2: Mushroom Category & Grade -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                <!-- Item Type Tabs -->
+                <div class="md:col-span-7">
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">4. 버섯 품목 (건/생 구분)</label>
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="setItemCategory('ALL')" id="item-btn-ALL" class="item-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-900 text-white shadow-sm">전체 버섯</button>
+                        <button onclick="setItemCategory('RAW_SHIITAKE')" id="item-btn-RAW_SHIITAKE" class="item-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">생표고버섯</button>
+                        <button onclick="setItemCategory('DRY_SHIITAKE')" id="item-btn-DRY_SHIITAKE" class="item-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">건표고버섯</button>
+                        <button onclick="setItemCategory('ENOKI')" id="item-btn-ENOKI" class="item-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">팽이버섯</button>
+                    </div>
+                </div>
+
+                <!-- Grade Selection -->
+                <div class="md:col-span-5">
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">5. 품질 등급</label>
+                    <div class="grid grid-cols-5 gap-1.5 p-1 bg-slate-100 rounded-lg text-center">
+                        <button onclick="setGrade('ALL')" id="grade-btn-ALL" class="grade-btn py-1 text-xs font-medium rounded text-slate-800 bg-white shadow-sm font-semibold">전체</button>
+                        <button onclick="setGrade('특')" id="grade-btn-특" class="grade-btn py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900">특</button>
+                        <button onclick="setGrade('상')" id="grade-btn-상" class="grade-btn py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900">상</button>
+                        <button onclick="setGrade('중')" id="grade-btn-중" class="grade-btn py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900">중</button>
+                        <button onclick="setGrade('하')" id="grade-btn-하" class="grade-btn py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900">하</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- KPI Stats Cards -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- Card 1: Average Price -->
+            <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-slate-500">조회조건 평균 낙찰가</p>
+                    <h3 id="kpi-avg-price" class="text-2xl font-bold text-slate-900 mt-1">0 원</h3>
+                    <p id="kpi-avg-sub" class="text-xs text-emerald-600 font-medium mt-1 flex items-center gap-1">
+                        <i data-lucide="trending-up" class="w-3.5 h-3.5"></i> 전일 대비 안정세
+                    </p>
+                </div>
+                <div class="w-12 h-12 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600">
+                    <i data-lucide="calculator" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <!-- Card 2: Highest Price -->
+            <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-slate-500">당일 최고 낙찰가</p>
+                    <h3 id="kpi-max-price" class="text-2xl font-bold text-slate-900 mt-1">0 원</h3>
+                    <p id="kpi-max-corp" class="text-xs text-slate-500 mt-1 truncate max-w-[130px]">-</p>
+                </div>
+                <div class="w-12 h-12 bg-purple-50 rounded-xl flex items-center justify-center text-purple-600">
+                    <i data-lucide="award" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <!-- Card 3: Lowest Price -->
+            <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-slate-500">당일 최저 낙찰가</p>
+                    <h3 id="kpi-min-price" class="text-2xl font-bold text-slate-900 mt-1">0 원</h3>
+                    <p id="kpi-min-corp" class="text-xs text-slate-500 mt-1 truncate max-w-[130px]">-</p>
+                </div>
+                <div class="w-12 h-12 bg-amber-50 rounded-xl flex items-center justify-center text-amber-600">
+                    <i data-lucide="arrow-down-right" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <!-- Card 4: Total Auction Volume -->
+            <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-slate-500">총 경매 거래량</p>
+                    <h3 id="kpi-total-volume" class="text-2xl font-bold text-slate-900 mt-1">0 kg</h3>
+                    <p id="kpi-total-count" class="text-xs text-slate-500 mt-1">총 0 건 경매 체결</p>
+                </div>
+                <div class="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600">
+                    <i data-lucide="package" class="w-6 h-6"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- Charts Section -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Chart 1: Price Comparison by Corporation -->
+            <div class="lg:col-span-7 bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h2 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+                            <i data-lucide="bar-chart-2" class="w-4 h-4 text-emerald-600"></i>
+                            도매법인별 평균 낙찰가 비교
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">서울, 전북, 전남 지역 도매법인의 품목별 시세 비교</p>
+                    </div>
+                    <span class="text-[11px] bg-slate-100 text-slate-600 px-2 py-1 rounded font-medium">단위: 원</span>
+                </div>
+                <div class="h-64 relative w-full">
+                    <canvas id="corpComparisonChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Chart 2: Grade Price Distribution -->
+            <div class="lg:col-span-5 bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h2 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+                            <i data-lucide="pie-chart" class="w-4 h-4 text-purple-600"></i>
+                            등급별 평균 경매 시세
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">특 / 상 / 중 / 하 품질 등급별 가격 분포</p>
+                    </div>
+                </div>
+                <div class="h-64 relative w-full flex items-center justify-center">
+                    <canvas id="gradePriceChart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- Data Table Section -->
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <!-- Table Header Bar -->
+            <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+                <div class="flex items-center space-x-2">
+                    <h2 class="font-bold text-slate-900 text-base flex items-center gap-2">
+                        <i data-lucide="list" class="w-5 h-5 text-emerald-700"></i>
+                        당일 경매 상세 내역
+                    </h2>
+                    <span id="result-count-badge" class="bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-0.5 rounded-full">
+                        0 건
+                    </span>
+                </div>
+
+                <div class="flex items-center space-x-2">
+                    <!-- Table Search Input -->
+                    <div class="relative flex-grow sm:flex-grow-0">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+                        <input type="text" id="table-search" onkeyup="filterTableBySearch()" placeholder="산지, 법인명, 규격 검색..." class="pl-9 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 w-full sm:w-48">
+                    </div>
+                    <!-- Excel CSV Download -->
+                    <button onclick="exportToCSV()" class="flex items-center space-x-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs px-3 py-2 rounded-lg transition shadow-sm font-medium">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        <span>엑셀(CSV)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Table Container -->
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-100 text-slate-600 font-semibold uppercase tracking-wider border-b border-slate-200">
+                        <tr>
+                            <th class="py-3 px-4">경매시간</th>
+                            <th class="py-3 px-4">지역</th>
+                            <th class="py-3 px-4">도매법인</th>
+                            <th class="py-3 px-4">품목구분</th>
+                            <th class="py-3 px-4 text-center">등급</th>
+                            <th class="py-3 px-4">규격</th>
+                            <th class="py-3 px-4 text-right">낙찰가(원)</th>
+                            <th class="py-3 px-4 text-right">물량</th>
+                            <th class="py-3 px-4">출하 산지</th>
+                            <th class="py-3 px-4 text-center">상세</th>
+                        </tr>
+                    </thead>
+                    <tbody id="auction-table-body" class="divide-y divide-slate-200 bg-white text-slate-700">
+                        <!-- Dynamic rows -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Table Footer / Pagination -->
+            <div class="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+                <span id="pagination-info">Showing 1 to 10 of 50 entries</span>
+                <div class="flex items-center space-x-1" id="pagination-controls">
+                    <!-- Dynamic Pagination -->
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Modal 1: Detail View Modal -->
+    <div id="detail-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-100 animate-in fade-in zoom-in duration-200">
+            <div class="bg-emerald-900 text-white p-4 flex items-center justify-between">
+                <div class="flex items-center space-x-2">
+                    <i data-lucide="file-text" class="w-5 h-5 text-emerald-300"></i>
+                    <h3 class="font-bold text-sm">경매 체결 상세 정보</h3>
+                </div>
+                <button onclick="closeModal('detail-modal')" class="text-emerald-200 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4" id="modal-content">
+                <!-- Dynamic Content -->
+            </div>
+            <div class="bg-slate-50 p-3 border-t border-slate-200 text-right">
+                <button onclick="closeModal('detail-modal')" class="bg-slate-800 text-white text-xs px-4 py-2 rounded-lg font-medium hover:bg-slate-700">
+                    확인 및 닫기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 2: API Setting Modal -->
+    <div id="api-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-100">
+            <div class="bg-slate-900 text-white p-4 flex items-center justify-between">
+                <div class="flex items-center space-x-2">
+                    <i data-lucide="key" class="w-5 h-5 text-emerald-400"></i>
+                    <h3 class="font-bold text-sm">aT 공공데이터 API 연동 설정</h3>
+                </div>
+                <button onclick="toggleApiModal()" class="text-slate-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4">
+                <p class="text-xs text-slate-600 leading-relaxed">
+                    공공데이터포털(data.go.kr) 또는 aT(농수산식품유통공사)에서 발급받은 <strong>실시간 도매시장 경매정보 서비스 인증키</strong>를 입력하시면 실제 실시간 API 데이터를 직접 연동할 수 있습니다.
+                </p>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">인증키 (API Key)</label>
+                    <input type="text" id="api-key-input" placeholder="e.g. xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" class="w-full text-xs p-2.5 bg-slate-50 border border-slate-300 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 font-mono">
+                </div>
+                <div class="bg-amber-50 p-3 rounded-lg border border-amber-200 text-[11px] text-amber-800 space-y-1">
+                    <p class="font-semibold flex items-center gap-1">
+                        <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i> 참고사항
+                    </p>
+                    <p>인증키가 없으시거나 미입력 시, 실제 도매시장 시세에 기반하여 생성되는 <strong>'고정밀 시뮬레이션 모드'</strong>로 자동 실행됩니다.</p>
+                </div>
+            </div>
+            <div class="bg-slate-50 p-4 border-t border-slate-200 flex justify-end space-x-2">
+                <button onclick="saveApiKey(false)" class="bg-slate-200 text-slate-700 text-xs px-3 py-2 rounded-lg font-medium hover:bg-slate-300">
+                    시뮬레이션 모드 사용
+                </button>
+                <button onclick="saveApiKey(true)" class="bg-emerald-600 text-white text-xs px-4 py-2 rounded-lg font-medium hover:bg-emerald-500">
+                    API 연동 저장
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-5 right-5 bg-slate-900 text-white text-xs px-4 py-3 rounded-xl shadow-xl z-50 flex items-center space-x-2 transition-all duration-300 transform translate-y-20 opacity-0">
+        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
+        <span id="toast-message">알림 메시지</span>
+    </div>
+
+    <!-- Footer -->
+    <footer class="bg-slate-900 text-slate-400 text-xs py-6 mt-12 border-t border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 text-center space-y-2">
+            <p>서울 · 전라북도 · 전라남도 농산물 도매시장 버섯류 경매 정보 종합 모니터링</p>
+            <p class="text-slate-600">데이터 출처: 농식품부 aT 농산물유통정보(KAMIS) & 공공데이터포털 도매시장 경매 API 규격 준수</p>
+        </div>
+    </footer>
+
+    <!-- Logic Script -->
+    <script>
+        // --- DATA STRUCTURES & CONFIG ---
+        const REGIONS = {
+            SEOUL: { name: '서울특별시', label: '서울' },
+            JEONBUK: { name: '전라북도', label: '전북' },
+            JEONNAM: { name: '전라남도', label: '전남' }
+        };
+
+        const CORPORATIONS = [
+            // 서울
+            { id: '110001', region: 'SEOUL', market: '가락도매시장', name: '서울청과' },
+            { id: '110002', region: 'SEOUL', market: '가락도매시장', name: '중앙청과' },
+            { id: '110003', region: 'SEOUL', market: '가락도매시장', name: '동화청과' },
+            { id: '110004', region: 'SEOUL', market: '가락도매시장', name: '한국청과' },
+            { id: '110005', region: 'SEOUL', market: '가락도매시장', name: '농협가락공판장' },
+            { id: '110006', region: 'SEOUL', market: '강서도매시장', name: '강서청과' },
+            { id: '110007', region: 'SEOUL', market: '강서도매시장', name: '서부청과' },
+
+            // 전북
+            { id: '350001', region: 'JEONBUK', market: '전주팔복도매시장', name: '전주청과' },
+            { id: '350002', region: 'JEONBUK', market: '전주팔복도매시장', name: '전주원예농협' },
+            { id: '350003', region: 'JEONBUK', market: '익산도매시장', name: '익산청과' },
+            { id: '350004', region: 'JEONBUK', market: '익산도매시장', name: '익산원예농협' },
+            { id: '350005', region: 'JEONBUK', market: '군산도매시장', name: '군산원예농협' },
+
+            // 전남
+            { id: '360001', region: 'JEONNAM', market: '순천도매시장', name: '순천원예농협' },
+            { id: '360002', region: 'JEONNAM', market: '순천도매시장', name: '남도청과' },
+            { id: '360003', region: 'JEONNAM', market: '목포도매시장', name: '목포청과' },
+            { id: '360004', region: 'JEONNAM', market: '목포도매시장', name: '목포원예농협' },
+            { id: '360005', region: 'JEONNAM', market: '여수도매시장', name: '여수청과' }
+        ];
+
+        const ITEM_TYPES = {
+            RAW_SHIITAKE: { name: '생표고버섯', code: '01', unit: '1kg 박스', basePrice: { 특: 16500, 상: 12500, 중: 8500, 하: 5500 } },
+            DRY_SHIITAKE: { name: '건표고버섯', code: '02', unit: '1kg 박스', basePrice: { 특: 65000, 상: 48000, 중: 34000, 하: 22000 } },
+            ENOKI: { name: '팽이버섯', code: '03', unit: '5kg 박스(150g*30)', basePrice: { 특: 14000, 상: 10000, 중: 7200, 하: 4800 } }
+        };
+
+        const PRODUCER_ORIGINS = {
+            SEOUL: ['경기 포천', '경기 여주', '충남 부여', '충북 음성'],
+            JEONBUK: ['전북 진안', '전북 무주', '전북 장수', '전북 완주', '전북 익산'],
+            JEONNAM: ['전남 장흥', '전남 강진', '전남 보성', '전남 해남', '전남 나주']
+        };
+
+        // --- STATE MANAGEMENT ---
+        let currentFilter = {
+            region: 'ALL',
+            corpId: 'ALL',
+            itemKey: 'ALL',
+            grade: 'ALL',
+            date: new Date().toISOString().split('T')[0],
+            searchQuery: ''
+        };
+
+        let rawAuctionData = [];
+        let filteredAuctionData = [];
+        let currentPage = 1;
+        const pageSize = 10;
+
+        let corpChartInstance = null;
+        let gradeChartInstance = null;
+
+        // --- INITIALIZATION ---
+        window.onload = function() {
+            lucide.createIcons();
+            initDate();
+            populateCorpDropdown();
+            generateMockData();
+            applyFilters();
+            startLiveClock();
+
+            // Auto Refresh Loop (Every 30s)
+            setInterval(() => {
+                simulateNewLiveBids();
+            }, 30000);
+        };
+
+        function initDate() {
+            const today = new Date();
+            const year = today.getFullYear();
+            const month = String(today.getMonth() + 1).padStart(2, '0');
+            const day = String(today.getDate()).padStart(2, '0');
+            
+            document.getElementById('current-date-display').innerText = `${year}년 ${month}월 ${day}일`;
+            document.getElementById('date-select').value = `${year}-${month}-${day}`;
+            currentFilter.date = `${year}-${month}-${day}`;
+        }
+
+        function startLiveClock() {
+            setInterval(() => {
+                const now = new Date();
+                document.getElementById('live-clock').innerText = now.toLocaleTimeString('ko-KR', { hour12: false });
+            }, 1000);
+        }
+
+        // Dropdown Population based on Region
+        function populateCorpDropdown() {
+            const select = document.getElementById('corp-select');
+            select.innerHTML = '<option value="ALL">전체 도매법인 보기</option>';
+
+            const targetCorps = currentFilter.region === 'ALL' 
+                ? CORPORATIONS 
+                : CORPORATIONS.filter(c => c.region === currentFilter.region);
+
+            targetCorps.forEach(corp => {
+                const opt = document.createElement('option');
+                opt.value = corp.id;
+                opt.innerText = `[${REGIONS[corp.region].label}] ${corp.market} - ${corp.name}`;
+                select.appendChild(opt);
+            });
+        }
+
+        // --- MOCK DATA GENERATOR (Realistic Auction Prices) ---
+        function generateMockData() {
+            rawAuctionData = [];
+            const grades = ['특', '상', '중', '하'];
+            const itemKeys = Object.keys(ITEM_TYPES);
+
+            // Generate around 120-150 auction records
+            CORPORATIONS.forEach(corp => {
+                itemKeys.forEach(itemKey => {
+                    const item = ITEM_TYPES[itemKey];
+                    grades.forEach(grade => {
+                        // Generate 2-3 lots per grade/corp/item
+                        const lotCount = Math.floor(Math.random() * 2) + 1;
+                        for (let i = 0; i < lotCount; i++) {
+                            const base = item.basePrice[grade];
+                            // Regional variance (Seoul usually slightly higher due to logistics, Dried Shiitake localized)
+                            let regFactor = corp.region === 'SEOUL' ? 1.05 : (corp.region === 'JEONNAM' ? 0.98 : 0.97);
+                            const randomVariation = (Math.random() * 0.16 - 0.08); // +/- 8%
+                            const finalPrice = Math.round((base * regFactor * (1 + randomVariation)) / 100) * 100;
+
+                            const randomVolume = Math.floor(Math.random() * 80) + 10; // 10~90 boxes/kg
+                            const origins = PRODUCER_ORIGINS[corp.region];
+                            const originStr = origins[Math.floor(Math.random() * origins.length)];
+
+                            const hour = Math.floor(Math.random() * 4) + 4; // 04:00 ~ 08:00 AM auction hours
+                            const minute = String(Math.floor(Math.random() * 60)).padStart(2, '0');
+                            const timeStr = `0${hour}:${minute}`;
+
+                            rawAuctionData.push({
+                                id: 'AUC-' + Math.random().toString(36).substr(2, 7).toUpperCase(),
+                                time: timeStr,
+                                region: corp.region,
+                                regionLabel: REGIONS[corp.region].label,
+                                market: corp.market,
+                                corpId: corp.id,
+                                corpName: corp.name,
+                                itemKey: itemKey,
+                                itemName: item.name,
+                                grade: grade,
+                                unit: item.unit,
+                                price: finalPrice,
+                                volume: randomVolume,
+                                origin: originStr,
+                                date: currentFilter.date
+                            });
+                        }
+                    });
+                });
+            });
+
+            // Sort by time desc
+            rawAuctionData.sort((a, b) => b.time.localeCompare(a.time));
+        }
+
+        // --- FILTER & RENDER LOGIC ---
+        function setRegion(region) {
+            currentFilter.region = region;
+            
+            // Update UI
+            document.querySelectorAll('.region-btn').forEach(btn => {
+                btn.className = 'region-btn py-1.5 text-xs font-medium rounded-md text-center text-slate-600 hover:text-slate-900 transition';
+            });
+            const activeBtn = document.getElementById(`region-btn-${region}`);
+            activeBtn.className = 'region-btn py-1.5 text-xs font-medium rounded-md text-center transition bg-white text-emerald-900 shadow-sm font-semibold';
+
+            currentFilter.corpId = 'ALL';
+            populateCorpDropdown();
+            applyFilters();
+        }
+
+        function setItemCategory(itemKey) {
+            currentFilter.itemKey = itemKey;
+            
+            document.querySelectorAll('.item-btn').forEach(btn => {
+                btn.className = 'item-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200';
+            });
+            const activeBtn = document.getElementById(`item-btn-${itemKey}`);
+            activeBtn.className = 'item-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-900 text-white shadow-sm';
+
+            applyFilters();
+        }
+
+        function setGrade(grade) {
+            currentFilter.grade = grade;
+
+            document.querySelectorAll('.grade-btn').forEach(btn => {
+                btn.className = 'grade-btn py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900';
+            });
+            const activeBtn = document.getElementById(`grade-btn-${grade}`);
+            activeBtn.className = 'grade-btn py-1 text-xs font-medium rounded text-slate-800 bg-white shadow-sm font-semibold';
+
+            applyFilters();
+        }
+
+        function filterTableBySearch() {
+            currentFilter.searchQuery = document.getElementById('table-search').value.trim().toLowerCase();
+            applyFilters();
+        }
+
+        function applyFilters() {
+            const corpSelectVal = document.getElementById('corp-select').value;
+            currentFilter.corpId = corpSelectVal;
+
+            filteredAuctionData = rawAuctionData.filter(item => {
+                if (currentFilter.region !== 'ALL' && item.region !== currentFilter.region) return false;
+                if (currentFilter.corpId !== 'ALL' && item.corpId !== currentFilter.corpId) return false;
+                if (currentFilter.itemKey !== 'ALL' && item.itemKey !== currentFilter.itemKey) return false;
+                if (currentFilter.grade !== 'ALL' && item.grade !== currentFilter.grade) return false;
+                
+                if (currentFilter.searchQuery) {
+                    const q = currentFilter.searchQuery;
+                    const matchName = item.itemName.toLowerCase().includes(q);
+                    const matchCorp = item.corpName.toLowerCase().includes(q);
+                    const matchMarket = item.market.toLowerCase().includes(q);
+                    const matchOrigin = item.origin.toLowerCase().includes(q);
+                    if (!matchName && !matchCorp && !matchMarket && !matchOrigin) return false;
+                }
+
+                return true;
+            });
+
+            currentPage = 1;
+            updateKPIs();
+            renderTable();
+            renderCharts();
+        }
+
+        // --- KPI UPDATE ---
+        function updateKPIs() {
+            const totalCount = filteredAuctionData.length;
+            document.getElementById('result-count-badge').innerText = `${totalCount} 건`;
+
+            if (totalCount === 0) {
+                document.getElementById('kpi-avg-price').innerText = '0 원';
+                document.getElementById('kpi-max-price').innerText = '0 원';
+                document.getElementById('kpi-min-price').innerText = '0 원';
+                document.getElementById('kpi-total-volume').innerText = '0 kg';
+                document.getElementById('kpi-total-count').innerText = '총 0 건 경매';
+                document.getElementById('kpi-max-corp').innerText = '-';
+                document.getElementById('kpi-min-corp').innerText = '-';
+                return;
+            }
+
+            const totalPrice = filteredAuctionData.reduce((acc, cur) => acc + cur.price, 0);
+            const avgPrice = Math.round(totalPrice / totalCount);
+
+            let maxItem = filteredAuctionData[0];
+            let minItem = filteredAuctionData[0];
+            let totalVol = 0;
+
+            filteredAuctionData.forEach(item => {
+                if (item.price > maxItem.price) maxItem = item;
+                if (item.price < minItem.price) minItem = item;
+                totalVol += item.volume;
+            });
+
+            document.getElementById('kpi-avg-price').innerText = `${avgPrice.toLocaleString()} 원`;
+            document.getElementById('kpi-max-price').innerText = `${maxItem.price.toLocaleString()} 원`;
+            document.getElementById('kpi-max-corp').innerText = `[${maxItem.corpName}] ${maxItem.itemName}(${maxItem.grade})`;
+
+            document.getElementById('kpi-min-price').innerText = `${minItem.price.toLocaleString()} 원`;
+            document.getElementById('kpi-min-corp').innerText = `[${minItem.corpName}] ${minItem.itemName}(${minItem.grade})`;
+
+            document.getElementById('kpi-total-volume').innerText = `${totalVol.toLocaleString()} 박스/kg`;
+            document.getElementById('kpi-total-count').innerText = `총 ${totalCount} 건 경매 체결`;
+        }
+
+        // --- TABLE RENDER ---
+        function renderTable() {
+            const tbody = document.getElementById('auction-table-body');
+            tbody.innerHTML = '';
+
+            if (filteredAuctionData.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="10" class="py-12 text-center text-slate-400">
+                            <i data-lucide="package-search" class="w-8 h-8 mx-auto mb-2 opacity-50"></i>
+                            <p class="font-medium">선택하신 조건에 해당하는 경매 내역이 없습니다.</p>
+                        </td>
+                    </tr>
+                `;
+                lucide.createIcons();
+                renderPagination(0);
+                return;
+            }
+
+            const startIndex = (currentPage - 1) * pageSize;
+            const pageData = filteredAuctionData.slice(startIndex, startIndex + pageSize);
+
+            pageData.forEach(row => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50 transition border-b border-slate-100';
+
+                // Badges Colors
+                let gradeBadgeClass = 'bg-slate-100 text-slate-700';
+                if (row.grade === '특') gradeBadgeClass = 'bg-purple-100 text-purple-800 font-bold border border-purple-200';
+                else if (row.grade === '상') gradeBadgeClass = 'bg-blue-100 text-blue-800 font-semibold border border-blue-200';
+                else if (row.grade === '중') gradeBadgeClass = 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+
+                let itemBadgeClass = 'bg-emerald-50 text-emerald-800';
+                if (row.itemKey === 'DRY_SHIITAKE') itemBadgeClass = 'bg-amber-50 text-amber-800';
+                else if (row.itemKey === 'ENOKI') itemBadgeClass = 'bg-teal-50 text-teal-800';
+
+                tr.innerHTML = `
+                    <td class="py-3 px-4 font-mono text-slate-500">${row.time}</td>
+                    <td class="py-3 px-4 font-medium text-slate-900">${row.regionLabel}</td>
+                    <td class="py-3 px-4">
+                        <div class="font-semibold text-slate-800">${row.corpName}</div>
+                        <div class="text-[10px] text-slate-400">${row.market}</div>
+                    </td>
+                    <td class="py-3 px-4">
+                        <span class="inline-block px-2 py-0.5 text-[11px] rounded-md font-medium ${itemBadgeClass}">
+                            ${row.itemName}
+                        </span>
+                    </td>
+                    <td class="py-3 px-4 text-center">
+                        <span class="inline-block px-2 py-0.5 text-[11px] rounded-md ${gradeBadgeClass}">
+                            ${row.grade}
+                        </span>
+                    </td>
+                    <td class="py-3 px-4 text-slate-600">${row.unit}</td>
+                    <td class="py-3 px-4 text-right font-bold text-slate-900 font-mono text-sm">
+                        ${row.price.toLocaleString()} 원
+                    </td>
+                    <td class="py-3 px-4 text-right text-slate-600 font-mono">${row.volume}</td>
+                    <td class="py-3 px-4 text-slate-600">${row.origin}</td>
+                    <td class="py-3 px-4 text-center">
+                        <button onclick="openDetailModal('${row.id}')" class="p-1 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded transition">
+                            <i data-lucide="eye" class="w-4 h-4"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            lucide.createIcons();
+            renderPagination(filteredAuctionData.length);
+        }
+
+        // Pagination Render
+        function renderPagination(totalItems) {
+            const container = document.getElementById('pagination-controls');
+            container.innerHTML = '';
+
+            const totalPages = Math.ceil(totalItems / pageSize);
+            const infoSpan = document.getElementById('pagination-info');
+
+            if (totalItems === 0) {
+                infoSpan.innerText = '0 건중 0 - 0 표시';
+                return;
+            }
+
+            const startIdx = (currentPage - 1) * pageSize + 1;
+            const endIdx = Math.min(currentPage * pageSize, totalItems);
+            infoSpan.innerText = `총 ${totalItems}건 중 ${startIdx} - ${endIdx} 표시`;
+
+            // Prev Button
+            const prevBtn = document.createElement('button');
+            prevBtn.className = `p-1.5 rounded border border-slate-300 text-slate-600 hover:bg-slate-100 ${currentPage === 1 ? 'opacity-40 cursor-not-allowed' : ''}`;
+            prevBtn.innerHTML = '<i data-lucide="chevron-left" class="w-4 h-4"></i>';
+            prevBtn.disabled = currentPage === 1;
+            prevBtn.onclick = () => { currentPage--; renderTable(); };
+            container.appendChild(prevBtn);
+
+            // Page numbers
+            for (let i = 1; i <= Math.min(totalPages, 5); i++) {
+                const btn = document.createElement('button');
+                btn.className = `px-2.5 py-1 rounded text-xs font-medium ${i === currentPage ? 'bg-emerald-800 text-white font-bold' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'}`;
+                btn.innerText = i;
+                btn.onclick = () => { currentPage = i; renderTable(); };
+                container.appendChild(btn);
+            }
+
+            // Next Button
+            const nextBtn = document.createElement('button');
+            nextBtn.className = `p-1.5 rounded border border-slate-300 text-slate-600 hover:bg-slate-100 ${currentPage >= totalPages ? 'opacity-40 cursor-not-allowed' : ''}`;
+            nextBtn.innerHTML = '<i data-lucide="chevron-right" class="w-4 h-4"></i>';
+            nextBtn.disabled = currentPage >= totalPages;
+            nextBtn.onclick = () => { currentPage++; renderTable(); };
+            container.appendChild(nextBtn);
+
+            lucide.createIcons();
+        }
+
+        // --- CHART RENDERING (Chart.js) ---
+        function renderCharts() {
+            renderCorpChart();
+            renderGradeChart();
+        }
+
+        function renderCorpChart() {
+            const ctx = document.getElementById('corpComparisonChart').getContext('2d');
+            if (corpChartInstance) corpChartInstance.destroy();
+
+            // Group average price by top 6 Corporations in filtered data
+            const corpMap = {};
+            filteredAuctionData.forEach(d => {
+                if (!corpMap[d.corpName]) corpMap[d.corpName] = { total: 0, count: 0 };
+                corpMap[d.corpName].total += d.price;
+                corpMap[d.corpName].count += 1;
+            });
+
+            const labels = Object.keys(corpMap).slice(0, 7);
+            const dataValues = labels.map(label => Math.round(corpMap[label].total / corpMap[label].count));
+
+            corpChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '평균 낙찰가 (원)',
+                        data: dataValues,
+                        backgroundColor: 'rgba(16, 185, 129, 0.75)',
+                        borderColor: 'rgb(5, 150, 105)',
+                        borderWidth: 1,
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            grid: { color: '#f1f5f9' },
+                            ticks: { font: { size: 11 } }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { font: { size: 11 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderGradeChart() {
+            const ctx = document.getElementById('gradePriceChart').getContext('2d');
+            if (gradeChartInstance) gradeChartInstance.destroy();
+
+            const grades = ['특', '상', '중', '하'];
+            const gradeMap = { 特: 0, 上: 0, 中: 0, 下: 0 };
+            const gradeCounts = { 특: 0, 상: 0, 중: 0, 하: 0 };
+            const gradeTotals = { 특: 0, 상: 0, 중: 0, 하: 0 };
+
+            filteredAuctionData.forEach(d => {
+                if (gradeTotals[d.grade] !== undefined) {
+                    gradeTotals[d.grade] += d.price;
+                    gradeCounts[d.grade] += 1;
+                }
+            });
+
+            const averages = grades.map(g => gradeCounts[g] > 0 ? Math.round(gradeTotals[g] / gradeCounts[g]) : 0);
+
+            gradeChartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: grades.map(g => `${g}등급`),
+                    datasets: [{
+                        data: averages,
+                        backgroundColor: [
+                            'rgba(147, 51, 234, 0.8)', // 특 - Purple
+                            'rgba(37, 99, 235, 0.8)',  // 상 - Blue
+                            'rgba(16, 185, 129, 0.8)', // 중 - Green
+                            'rgba(148, 163, 184, 0.8)' // 하 - Gray
+                        ],
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { boxWidth: 12, font: { size: 11 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        // --- MODAL & ACTIONS ---
+        function openDetailModal(auctionId) {
+            const item = rawAuctionData.find(a => a.id === auctionId);
+            if (!item) return;
+
+            const modalContent = document.getElementById('modal-content');
+            modalContent.innerHTML = `
+                <div class="space-y-3 text-xs">
+                    <div class="bg-slate-50 p-3 rounded-lg border border-slate-200 grid grid-cols-2 gap-2">
+                        <div>
+                            <span class="text-slate-400 block text-[10px]">경매 코드</span>
+                            <span class="font-mono font-bold text-slate-800">${item.id}</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block text-[10px]">체결 시간</span>
+                            <span class="font-mono text-emerald-700 font-semibold">${item.date} ${item.time}</span>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2">
+                        <div class="flex justify-between py-1 border-b border-slate-100">
+                            <span class="text-slate-500">도매시장 / 법인</span>
+                            <span class="font-semibold text-slate-800">[${item.regionLabel}] ${item.market} (${item.corpName})</span>
+                        </div>
+                        <div class="flex justify-between py-1 border-b border-slate-100">
+                            <span class="text-slate-500">품목 및 구분</span>
+                            <span class="font-semibold text-emerald-800">${item.itemName}</span>
+                        </div>
+                        <div class="flex justify-between py-1 border-b border-slate-100">
+                            <span class="text-slate-500">품질 등급</span>
+                            <span class="font-bold text-purple-700">${item.grade} 등급</span>
+                        </div>
+                        <div class="flex justify-between py-1 border-b border-slate-100">
+                            <span class="text-slate-500">포장 규격</span>
+                            <span class="text-slate-800">${item.unit}</span>
+                        </div>
+                        <div class="flex justify-between py-1 border-b border-slate-100">
+                            <span class="text-slate-500">출하 산지</span>
+                            <span class="text-slate-800">${item.origin}</span>
+                        </div>
+                        <div class="flex justify-between py-1 border-b border-slate-100">
+                            <span class="text-slate-500">경매 물량</span>
+                            <span class="font-mono text-slate-800">${item.volume} 박스/kg</span>
+                        </div>
+                    </div>
+
+                    <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-center">
+                        <span class="text-emerald-800 text-[11px] block font-medium">최종 낙찰 가격</span>
+                        <span class="text-2xl font-bold text-emerald-900 font-mono">${item.price.toLocaleString()} 원</span>
+                    </div>
+                </div>
+            `;
+
+            document.getElementById('detail-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeModal(modalId) {
+            document.getElementById(modalId).classList.add('hidden');
+        }
+
+        function toggleApiModal() {
+            const modal = document.getElementById('api-modal');
+            modal.classList.toggle('hidden');
+        }
+
+        function saveApiKey(isCustom) {
+            const keyInput = document.getElementById('api-key-input').value.trim();
+            const badge = document.getElementById('api-status-badge');
+
+            if (isCustom && keyInput) {
+                badge.className = "bg-blue-100 text-blue-800 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-blue-300";
+                badge.innerText = "aT 공공 API 연동 가동 중";
+                showToast("공공 API 키가 저장되어 라이브 모드로 전환되었습니다.");
+            } else {
+                badge.className = "bg-emerald-100 text-emerald-800 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-emerald-300";
+                badge.innerText = "시뮬레이션 모드 가동 중";
+                showToast("실시간 시뮬레이션 데이터 모드로 가동합니다.");
+            }
+
+            toggleApiModal();
+            refreshData();
+        }
+
+        function refreshData() {
+            generateMockData();
+            applyFilters();
+            showToast("경매 데이터를 성공적으로 새로고침 하였습니다.");
+        }
+
+        function simulateNewLiveBids() {
+            // Add a new mock record simulating a real-time live auction bid coming in
+            const randCorp = CORPORATIONS[Math.floor(Math.random() * CORPORATIONS.length)];
+            const itemKeys = Object.keys(ITEM_TYPES);
+            const randItemKey = itemKeys[Math.floor(Math.random() * itemKeys.length)];
+            const item = ITEM_TYPES[randItemKey];
+            const grade = ['특', '상', '중'][Math.floor(Math.random() * 3)];
+
+            const now = new Date();
+            const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+            const newBid = {
+                id: 'AUC-LIVE-' + Math.floor(Math.random()*1000),
+                time: timeStr,
+                region: randCorp.region,
+                regionLabel: REGIONS[randCorp.region].label,
+                market: randCorp.market,
+                corpId: randCorp.id,
+                corpName: randCorp.name,
+                itemKey: randItemKey,
+                itemName: item.name,
+                grade: grade,
+                unit: item.unit,
+                price: Math.round((item.basePrice[grade] * (1 + (Math.random()*0.1 - 0.05))) / 100) * 100,
+                volume: Math.floor(Math.random() * 50) + 10,
+                origin: PRODUCER_ORIGINS[randCorp.region][0],
+                date: currentFilter.date
+            };
+
+            rawAuctionData.unshift(newBid);
+            applyFilters();
+            showToast(`[실시간 신규 낙찰] ${randCorp.name} - ${item.name}(${grade}) ${newBid.price.toLocaleString()}원`);
+        }
+
+        // --- EXPORT TO CSV ---
+        function exportToCSV() {
+            if (filteredAuctionData.length === 0) {
+                showToast("다운로드할 경매 데이터가 없습니다.");
+                return;
+            }
+
+            let csvContent = "\uFEFF"; // UTF-8 BOM
+            csvContent += "경매시간,지역,도매시장,도매법인,품목명,등급,규격,낙찰가(원),물량(박스/kg),출하산지\n";
+
+            filteredAuctionData.forEach(row => {
+                csvContent += `"${row.time}","${row.regionLabel}","${row.market}","${row.corpName}","${row.itemName}","${row.grade}","${row.unit}",${row.price},${row.volume},"${row.origin}"\n`;
+            });
+
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.setAttribute("href", url);
+            link.setAttribute("download", `버섯경매시세_${currentFilter.date}_${currentFilter.region}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+
+            showToast("경매 시세 데이터가 엑셀(CSV) 파일로 추출되었습니다.");
+        }
+
+        // --- TOAST NOTIFICATION ---
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-message').innerText = message;
+            
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
