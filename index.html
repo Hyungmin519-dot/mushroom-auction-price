@@ -136,7 +136,7 @@
                 <!-- Date Range -->
                 <div class="md:col-span-3">
                     <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">3. 경매 일자</label>
-                    <input type="date" id="date-select" onchange="applyFilters()" class="w-full bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-lg p-2 focus:ring-emerald-500 focus:border-emerald-500">
+                    <input type="date" id="date-select" onchange="setDate()" class="w-full bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-lg p-2 focus:ring-emerald-500 focus:border-emerald-500">
                 </div>
             </div>
 
@@ -188,7 +188,7 @@
             <!-- Card 2: Highest Price -->
             <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
                 <div>
-                    <p class="text-xs font-medium text-slate-500">당일 최고 낙찰가</p>
+                    <p class="text-xs font-medium text-slate-500">선택일 최고 낙찰가</p>
                     <h3 id="kpi-max-price" class="text-2xl font-bold text-slate-900 mt-1">0 원</h3>
                     <p id="kpi-max-corp" class="text-xs text-slate-500 mt-1 truncate max-w-[130px]">-</p>
                 </div>
@@ -200,7 +200,7 @@
             <!-- Card 3: Lowest Price -->
             <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
                 <div>
-                    <p class="text-xs font-medium text-slate-500">당일 최저 낙찰가</p>
+                    <p class="text-xs font-medium text-slate-500">선택일 최저 낙찰가</p>
                     <h3 id="kpi-min-price" class="text-2xl font-bold text-slate-900 mt-1">0 원</h3>
                     <p id="kpi-min-corp" class="text-xs text-slate-500 mt-1 truncate max-w-[130px]">-</p>
                 </div>
@@ -246,7 +246,7 @@
                 <div class="flex items-center justify-between mb-4">
                     <div>
                         <h2 class="font-bold text-slate-900 text-sm flex items-center gap-2">
-                            <i data-lucide="pie-chart" class="w-4 h-4 text-purple-600"></i>
+                            <i data-lucide="bar-chart-3" class="w-4 h-4 text-purple-600"></i>
                             등급별 평균 경매 시세
                         </h2>
                         <p class="text-xs text-slate-500 mt-0.5">특 / 상 / 중 / 하 품질 등급별 가격 분포</p>
@@ -265,7 +265,7 @@
                 <div class="flex items-center space-x-2">
                     <h2 class="font-bold text-slate-900 text-base flex items-center gap-2">
                         <i data-lucide="list" class="w-5 h-5 text-emerald-700"></i>
-                        당일 경매 상세 내역
+                        경매 상세 내역
                     </h2>
                     <span id="result-count-badge" class="bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-0.5 rounded-full">
                         0 건
@@ -459,6 +459,38 @@
         let corpChartInstance = null;
         let gradeChartInstance = null;
 
+        let liveBidSeq = 0;
+        let refreshNonce = 0;
+        let toastTimer = null;
+        let apiKey = '';
+
+        // --- DETERMINISTIC RNG ---
+        // The auction records are simulated. Seeding by date keeps a given day's
+        // prices stable, so moving between dates and back shows the same numbers
+        // instead of a fresh set of random ones each time.
+        let rngState = 1;
+
+        function seedRng(seedStr) {
+            let h = 2166136261;
+            for (let i = 0; i < seedStr.length; i++) {
+                h ^= seedStr.charCodeAt(i);
+                h = Math.imul(h, 16777619);
+            }
+            rngState = (h >>> 0) || 1;
+        }
+
+        function rng() {
+            rngState ^= (rngState << 13); rngState >>>= 0;
+            rngState ^= (rngState >>> 17);
+            rngState ^= (rngState << 5);  rngState >>>= 0;
+            return rngState / 4294967296;
+        }
+
+        function todayStr() {
+            const t = new Date();
+            return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+        }
+
         // --- INITIALIZATION ---
         window.onload = function() {
             lucide.createIcons();
@@ -475,14 +507,37 @@
         };
 
         function initDate() {
-            const today = new Date();
-            const year = today.getFullYear();
-            const month = String(today.getMonth() + 1).padStart(2, '0');
-            const day = String(today.getDate()).padStart(2, '0');
-            
+            const today = todayStr();
+            const [year, month, day] = today.split('-');
+
             document.getElementById('current-date-display').innerText = `${year}년 ${month}월 ${day}일`;
-            document.getElementById('date-select').value = `${year}-${month}-${day}`;
-            currentFilter.date = `${year}-${month}-${day}`;
+            const picker = document.getElementById('date-select');
+            picker.value = today;
+            picker.max = today; // no auction data exists for future dates
+            currentFilter.date = today;
+        }
+
+        // Auction date change: regenerate that day's records, then re-filter.
+        function setDate() {
+            const picker = document.getElementById('date-select');
+            const value = picker.value;
+
+            if (!value) {
+                picker.value = currentFilter.date;
+                return;
+            }
+            if (value > todayStr()) {
+                picker.value = currentFilter.date;
+                showToast('미래 일자의 경매 시세는 조회할 수 없습니다.');
+                return;
+            }
+
+            currentFilter.date = value;
+            const [y, m, d] = value.split('-');
+            document.getElementById('current-date-display').innerText = `${y}년 ${m}월 ${d}일`;
+
+            generateMockData();
+            applyFilters();
         }
 
         function startLiveClock() {
@@ -512,6 +567,7 @@
         // --- MOCK DATA GENERATOR (Realistic Auction Prices) ---
         function generateMockData() {
             rawAuctionData = [];
+            seedRng(currentFilter.date + '#' + refreshNonce);
             const grades = ['특', '상', '중', '하'];
             const itemKeys = Object.keys(ITEM_TYPES);
 
@@ -521,24 +577,26 @@
                     const item = ITEM_TYPES[itemKey];
                     grades.forEach(grade => {
                         // Generate 2-3 lots per grade/corp/item
-                        const lotCount = Math.floor(Math.random() * 2) + 1;
+                        const lotCount = Math.floor(rng() * 2) + 1;
                         for (let i = 0; i < lotCount; i++) {
                             const base = item.basePrice[grade];
                             // Regional variance (Seoul usually slightly higher due to logistics, Dried Shiitake localized)
                             let regFactor = corp.region === 'SEOUL' ? 1.05 : (corp.region === 'JEONNAM' ? 0.98 : 0.97);
-                            const randomVariation = (Math.random() * 0.16 - 0.08); // +/- 8%
+                            const randomVariation = (rng() * 0.16 - 0.08); // +/- 8%
                             const finalPrice = Math.round((base * regFactor * (1 + randomVariation)) / 100) * 100;
 
-                            const randomVolume = Math.floor(Math.random() * 80) + 10; // 10~90 boxes/kg
+                            const randomVolume = Math.floor(rng() * 80) + 10; // 10~90 boxes/kg
                             const origins = PRODUCER_ORIGINS[corp.region];
-                            const originStr = origins[Math.floor(Math.random() * origins.length)];
+                            const originStr = origins[Math.floor(rng() * origins.length)];
 
-                            const hour = Math.floor(Math.random() * 4) + 4; // 04:00 ~ 08:00 AM auction hours
-                            const minute = String(Math.floor(Math.random() * 60)).padStart(2, '0');
+                            const hour = Math.floor(rng() * 4) + 4; // 04:00 ~ 08:00 AM auction hours
+                            const minute = String(Math.floor(rng() * 60)).padStart(2, '0');
                             const timeStr = `0${hour}:${minute}`;
 
                             rawAuctionData.push({
-                                id: 'AUC-' + Math.random().toString(36).substr(2, 7).toUpperCase(),
+                                // Random-looking but collision-free: the record index makes it unique.
+                                id: 'AUC-' + Math.floor(rng() * 0xFFFF).toString(36).toUpperCase().padStart(4, '0')
+                                    + String(rawAuctionData.length).padStart(3, '0'),
                                 time: timeStr,
                                 region: corp.region,
                                 regionLabel: REGIONS[corp.region].label,
@@ -608,11 +666,12 @@
             applyFilters();
         }
 
-        function applyFilters() {
+        function applyFilters(preservePage = false) {
             const corpSelectVal = document.getElementById('corp-select').value;
             currentFilter.corpId = corpSelectVal;
 
             filteredAuctionData = rawAuctionData.filter(item => {
+                if (item.date !== currentFilter.date) return false;
                 if (currentFilter.region !== 'ALL' && item.region !== currentFilter.region) return false;
                 if (currentFilter.corpId !== 'ALL' && item.corpId !== currentFilter.corpId) return false;
                 if (currentFilter.itemKey !== 'ALL' && item.itemKey !== currentFilter.itemKey) return false;
@@ -630,7 +689,7 @@
                 return true;
             });
 
-            currentPage = 1;
+            if (!preservePage) currentPage = 1;
             updateKPIs();
             renderTable();
             renderCharts();
@@ -695,6 +754,9 @@
                 return;
             }
 
+            const totalPages = Math.max(1, Math.ceil(filteredAuctionData.length / pageSize));
+            currentPage = Math.min(Math.max(currentPage, 1), totalPages);
+
             const startIndex = (currentPage - 1) * pageSize;
             const pageData = filteredAuctionData.slice(startIndex, startIndex + pageSize);
 
@@ -757,7 +819,7 @@
             const infoSpan = document.getElementById('pagination-info');
 
             if (totalItems === 0) {
-                infoSpan.innerText = '0 건중 0 - 0 표시';
+                infoSpan.innerText = '총 0건 중 0 - 0 표시';
                 return;
             }
 
@@ -773,8 +835,13 @@
             prevBtn.onclick = () => { currentPage--; renderTable(); };
             container.appendChild(prevBtn);
 
-            // Page numbers
-            for (let i = 1; i <= Math.min(totalPages, 5); i++) {
+            // Page numbers, windowed around the current page
+            const maxButtons = 5;
+            let startPage = Math.max(1, currentPage - Math.floor(maxButtons / 2));
+            const endPage = Math.min(totalPages, startPage + maxButtons - 1);
+            startPage = Math.max(1, endPage - maxButtons + 1);
+
+            for (let i = startPage; i <= endPage; i++) {
                 const btn = document.createElement('button');
                 btn.className = `px-2.5 py-1 rounded text-xs font-medium ${i === currentPage ? 'bg-emerald-800 text-white font-bold' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'}`;
                 btn.innerText = i;
@@ -853,7 +920,6 @@
             if (gradeChartInstance) gradeChartInstance.destroy();
 
             const grades = ['특', '상', '중', '하'];
-            const gradeMap = { 特: 0, 上: 0, 中: 0, 下: 0 };
             const gradeCounts = { 특: 0, 상: 0, 중: 0, 하: 0 };
             const gradeTotals = { 특: 0, 상: 0, 중: 0, 하: 0 };
 
@@ -866,11 +932,14 @@
 
             const averages = grades.map(g => gradeCounts[g] > 0 ? Math.round(gradeTotals[g] / gradeCounts[g]) : 0);
 
+            // Averages are magnitudes, not shares of a whole, so they are drawn as
+            // bars rather than as slices of a doughnut.
             gradeChartInstance = new Chart(ctx, {
-                type: 'doughnut',
+                type: 'bar',
                 data: {
                     labels: grades.map(g => `${g}등급`),
                     datasets: [{
+                        label: '평균 낙찰가 (원)',
                         data: averages,
                         backgroundColor: [
                             'rgba(147, 51, 234, 0.8)', // 특 - Purple
@@ -878,17 +947,31 @@
                             'rgba(16, 185, 129, 0.8)', // 중 - Green
                             'rgba(148, 163, 184, 0.8)' // 하 - Gray
                         ],
-                        borderWidth: 2,
-                        borderColor: '#ffffff'
+                        borderWidth: 0,
+                        borderRadius: 6
                     }]
                 },
                 options: {
+                    indexAxis: 'y',
                     responsive: true,
                     maintainAspectRatio: false,
                     plugins: {
-                        legend: {
-                            position: 'bottom',
-                            labels: { boxWidth: 12, font: { size: 11 } }
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: (c) => ` ${c.parsed.x.toLocaleString()} 원`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9' },
+                            ticks: { font: { size: 11 }, callback: (v) => v.toLocaleString() }
+                        },
+                        y: {
+                            grid: { display: false },
+                            ticks: { font: { size: 11 } }
                         }
                     }
                 }
@@ -966,10 +1049,14 @@
             const badge = document.getElementById('api-status-badge');
 
             if (isCustom && keyInput) {
+                apiKey = keyInput;
+                // The key is held for the pending aT/data.go.kr integration; until that
+                // lands the table is still simulated, so the badge must not claim otherwise.
                 badge.className = "bg-blue-100 text-blue-800 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-blue-300";
-                badge.innerText = "aT 공공 API 연동 가동 중";
-                showToast("공공 API 키가 저장되어 라이브 모드로 전환되었습니다.");
+                badge.innerText = "인증키 등록됨 · 시뮬레이션 데이터";
+                showToast("인증키를 저장했습니다. 실 API 연동 전까지는 시뮬레이션 데이터로 표시됩니다.");
             } else {
+                apiKey = '';
                 badge.className = "bg-emerald-100 text-emerald-800 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-emerald-300";
                 badge.innerText = "시뮬레이션 모드 가동 중";
                 showToast("실시간 시뮬레이션 데이터 모드로 가동합니다.");
@@ -980,12 +1067,18 @@
         }
 
         function refreshData() {
+            // Bump the seed so an explicit refresh actually pulls a new set of
+            // lots; date navigation on its own stays reproducible.
+            refreshNonce++;
             generateMockData();
             applyFilters();
             showToast("경매 데이터를 성공적으로 새로고침 하였습니다.");
         }
 
         function simulateNewLiveBids() {
+            // Live ticks only make sense while today's board is on screen.
+            if (currentFilter.date !== todayStr()) return;
+
             // Add a new mock record simulating a real-time live auction bid coming in
             const randCorp = CORPORATIONS[Math.floor(Math.random() * CORPORATIONS.length)];
             const itemKeys = Object.keys(ITEM_TYPES);
@@ -997,7 +1090,7 @@
             const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
             const newBid = {
-                id: 'AUC-LIVE-' + Math.floor(Math.random()*1000),
+                id: 'AUC-LIVE-' + String(++liveBidSeq).padStart(4, '0'),
                 time: timeStr,
                 region: randCorp.region,
                 regionLabel: REGIONS[randCorp.region].label,
@@ -1015,7 +1108,8 @@
             };
 
             rawAuctionData.unshift(newBid);
-            applyFilters();
+            if (rawAuctionData.length > 600) rawAuctionData.length = 600;
+            applyFilters(true); // a background tick should not yank the reader back to page 1
             showToast(`[실시간 신규 낙찰] ${randCorp.name} - ${item.name}(${grade}) ${newBid.price.toLocaleString()}원`);
         }
 
@@ -1053,7 +1147,8 @@
             toast.classList.remove('translate-y-20', 'opacity-0');
             toast.classList.add('translate-y-0', 'opacity-100');
 
-            setTimeout(() => {
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
                 toast.classList.remove('translate-y-0', 'opacity-100');
                 toast.classList.add('translate-y-20', 'opacity-0');
             }, 3000);
